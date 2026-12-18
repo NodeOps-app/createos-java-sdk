@@ -36,7 +36,6 @@ public final class PrivateGitRepository {
       mkdir -p "$(dirname "$2")"
       git -c credential.helper= -c http.followRedirects=false clone --depth=1 -- "$1" "$2"
       unset GIT_ACCESS_TOKEN
-      git -C "$2" rev-parse HEAD
       """;
 
   /** Runs the example without printing credentialed command output. */
@@ -52,19 +51,28 @@ public final class PrivateGitRepository {
 
   private static void run() {
     String repo = System.getenv("GIT_REPO_URL");
-    String token = System.getenv("GIT_ACCESS_TOKEN");
     if (repo == null
-        || !repo.matches(
-            "^https://github[.]com/[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_-][A-Za-z0-9_.-]*$")) {
+        || !repo.matches("^https://github[.]com/[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$")) {
       throw new IllegalArgumentException("GIT_REPO_URL must be a GitHub HTTPS repository URL");
+    }
+    String name = repo.substring(repo.lastIndexOf('/') + 1);
+    if (name.endsWith(".git")) {
+      name = name.substring(0, name.length() - 4);
+    }
+    if (name.isEmpty() || name.equals(".") || name.equals("..")) {
+      throw new IllegalArgumentException("Invalid repository name");
     }
     if (!repo.endsWith(".git")) {
       repo += ".git";
     }
+    String token = System.getenv("GIT_ACCESS_TOKEN");
     if (token == null || token.isEmpty() || token.contains("\r") || token.contains("\n")) {
       throw new IllegalArgumentException("GIT_ACCESS_TOKEN must be a single-line token");
     }
     var client = CreateOsClient.builder().apiKey(System.getenv("CREATEOS_API_KEY")).build();
+    if (!"https".equalsIgnoreCase(client.baseUri().getScheme())) {
+      throw new IllegalArgumentException("This example requires an HTTPS CreateOS API URL");
+    }
     var sandbox =
         client.createSandbox(
             CreateSandboxRequest.builder("s-1vcpu-1gb")
@@ -81,7 +89,8 @@ public final class PrivateGitRepository {
                   "command -v git >/dev/null || (apt-get update -qq && "
                       + "apt-get install -y --no-install-recommends git ca-certificates -qq)"),
               options);
-      if (setup.result().exitCode() != 0) {
+      if (setup.result().exitCode() != 0
+          || (setup.result().errorMessage() != null && !setup.result().errorMessage().isEmpty())) {
         throw new IllegalStateException("Git prerequisite setup failed");
       }
       var cloned =
@@ -93,7 +102,9 @@ public final class PrivateGitRepository {
                   Map.of(),
                   false),
               options);
-      if (cloned.result().exitCode() != 0) {
+      if (cloned.result().exitCode() != 0
+          || (cloned.result().errorMessage() != null
+              && !cloned.result().errorMessage().isEmpty())) {
         throw new IllegalStateException("Private clone failed");
       }
       System.out.println("Private repository cloned into /workspace/repo");
