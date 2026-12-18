@@ -434,6 +434,7 @@ Runnable examples live under [`examples/`](examples/). Every example listed
 here is compiled during `mvn verify`, checked with Google Java style, and
 validated by `ExamplesDocumentationTest`:
 
+- [Clone a private Git repository](examples/src/main/java/sh/createos/examples/privategit/README.md)
 - [Hello world](examples/src/main/java/sh/createos/examples/helloworld/README.md)
 - [HTTP execution server](examples/src/main/java/sh/createos/examples/executionserver/README.md)
 - [Command streaming](examples/src/main/java/sh/createos/examples/commandstreaming/README.md)
