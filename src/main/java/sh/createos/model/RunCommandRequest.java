@@ -1,5 +1,6 @@
 package sh.createos.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
@@ -13,13 +14,30 @@ public record RunCommandRequest(
     @JsonProperty("args") List<String> arguments,
     @JsonProperty("stdin") String standardInput,
     @JsonProperty("env") Map<String, String> environmentVariables,
-    boolean stream) {
+    boolean stream,
+    @JsonIgnore String workingDirectory) {
+  /** Retains the existing constructor with server-default working directory. */
+  public RunCommandRequest(
+      String command,
+      List<String> arguments,
+      String standardInput,
+      Map<String, String> environmentVariables,
+      boolean stream) {
+    this(command, arguments, standardInput, environmentVariables, stream, null);
+  }
+
   /** Validates the command and defensively copies collection values. */
   public RunCommandRequest {
     command = Objects.requireNonNull(command, "command");
     arguments = arguments == null ? List.of() : List.copyOf(arguments);
     environmentVariables =
         environmentVariables == null ? Map.of() : Map.copyOf(environmentVariables);
+  }
+
+  /** Overrides the SDK handle working directory for this command. */
+  public RunCommandRequest withCwd(String cwd) {
+    return new RunCommandRequest(
+        command, arguments, standardInput, environmentVariables, stream, cwd);
   }
 
   /** Creates a buffered command with no input or environment overrides. */
@@ -29,6 +47,7 @@ public record RunCommandRequest(
 
   /** Returns a copy configured for streaming execution. */
   public RunCommandRequest streaming() {
-    return new RunCommandRequest(command, arguments, standardInput, environmentVariables, true);
+    return new RunCommandRequest(
+        command, arguments, standardInput, environmentVariables, true, workingDirectory);
   }
 }

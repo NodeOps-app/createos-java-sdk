@@ -31,6 +31,7 @@ import sh.createos.model.Snapshot;
 public final class Sandbox {
   private static final Duration DEFAULT_WAIT_TIMEOUT = Duration.ofMinutes(2);
   private final HttpTransport transport;
+  private final String workdir;
   private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
   private final FilesService files;
   private final ProcessesService processes;
@@ -39,12 +40,22 @@ public final class Sandbox {
   private SandboxData data;
 
   Sandbox(HttpTransport transport, SandboxData data) {
+    this(transport, data, null);
+  }
+
+  Sandbox(HttpTransport transport, SandboxData data, String workdir) {
+    this.workdir = workdir;
     this.transport = transport;
     this.data = Objects.requireNonNull(data, "data");
     this.files = new FilesService(this);
     this.processes = new ProcessesService(this);
     this.computer = new ComputerService(this);
     this.checkpoints = new CheckpointsService(this);
+  }
+
+  /** Returns the SDK handle directory, or null for server defaults. */
+  public String workdir() {
+    return workdir;
   }
 
   /** Returns the sandbox identifier. */
@@ -107,7 +118,7 @@ public final class Sandbox {
     if (token == null || token.isBlank()) {
       throw new IllegalArgumentException("sandbox access token must not be empty");
     }
-    return new Sandbox(transport.withApiKey(token.trim()), data());
+    return new Sandbox(transport.withApiKey(token.trim()), data(), workdir);
   }
 
   /** Creates a delegated token and returns its plaintext value once. */
@@ -198,7 +209,7 @@ public final class Sandbox {
             RequestOptions.DEFAULT,
             false,
             SandboxData.class);
-    return new Sandbox(transport, forked);
+    return new Sandbox(transport, forked, workdir);
   }
 
   /** Starts destruction of this sandbox. */
@@ -310,6 +321,30 @@ public final class Sandbox {
     waitFor(SandboxStatus.DESTROYED, timeout);
   }
 
+  private RunCommandRequest commandInDirectory(RunCommandRequest request) {
+    String cwd = request.workingDirectory() == null ? workdir : request.workingDirectory();
+    if (cwd == null) {
+      return request;
+    }
+    if (!cwd.startsWith("/") || cwd.indexOf('\0') >= 0) {
+      throw new IllegalArgumentException("cwd must be an absolute path without NUL characters");
+    }
+    if (request.command().isEmpty() || request.command().startsWith("-")) {
+      throw new IllegalArgumentException("invalid command executable");
+    }
+    var args =
+        new java.util.ArrayList<String>(
+            List.of(
+                "-c",
+                "cd -P -- \"$1\" && shift && exec \"$@\"",
+                "createos-cwd",
+                cwd,
+                request.command()));
+    args.addAll(request.arguments());
+    return new RunCommandRequest(
+        "sh", args, request.standardInput(), request.environmentVariables(), request.stream());
+  }
+
   /** Executes a command and buffers its output. */
   public RunCommandResponse runCommand(RunCommandRequest request) {
     return runCommand(request, RequestOptions.DEFAULT);
@@ -317,6 +352,7 @@ public final class Sandbox {
 
   /** Executes a command with per-request transport overrides. */
   public RunCommandResponse runCommand(RunCommandRequest request, RequestOptions options) {
+    request = commandInDirectory(request);
     RunCommandRequest buffered =
         new RunCommandRequest(
             request.command(),
@@ -347,7 +383,7 @@ public final class Sandbox {
             "POST",
             path("/exec"),
             Map.of("stream", "true"),
-            jsonPublisher(request.streaming()),
+            jsonPublisher(commandInDirectory(request).streaming()),
             new RequestOptions(Map.of("Content-Type", "application/json"), null, null, true),
             false,
             false);

@@ -7,6 +7,10 @@ Versioning and the Keep a Changelog structure.
 
 ### Added
 
+- Default source-created handles to `/workspace/repo` for buffered commands,
+  streams, and managed processes; add SDK-side per-command directory overrides.
+- Add create-time Git sources with credential-safe cloning and cleanup on initialization
+  failure. Prepare the `0.2.0` minor release.
 - Optional sandbox expiry through `CreateSandboxRequest.Builder.timeoutMinutes()`,
   with `expiresAt()` response fields and an optional final-minute SIGTERM warning.
 - Checkpoint create, list, restore, and delete operations scoped to
@@ -18,7 +22,7 @@ Versioning and the Keep a Changelog structure.
 
 ### Changed
 
-- Set the next Maven version and default user agent to `0.1.3`.
+- Set the next Maven version and default user agent to `0.2.0`.
 
 ## 0.1.2 - 2026-09-21
 
