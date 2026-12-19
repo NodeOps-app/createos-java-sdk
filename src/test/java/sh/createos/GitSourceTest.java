@@ -209,6 +209,78 @@ class GitSourceTest {
     }
   }
 
+  @Test
+  void mixedCaseHttpsSchemesAreNormalizedBeforeGit() {
+    for (String url :
+        List.of("HTTPS://github.com/team/repo", "HtTpS://git.example.test/group/repo.git")) {
+      var prepared =
+          GitSourceInitializer.prepare(new GitSource(url), URI.create("https://api.example.test"));
+      assertTrue(prepared.url().startsWith("https://"));
+      assertTrue(prepared.url().endsWith(".git"));
+    }
+  }
+
+  @Test
+  void askpassMatchesPromptPrefixesInsteadOfAccountOrHostNames() throws Exception {
+    var transport = new FakeClient("success");
+    var client =
+        CreateOsClient.builder().apiKey("offline").httpClient(transport).withoutRetry().build();
+    client.createSandbox(CreateSandboxRequest.builder("small").source(source()).build());
+    var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+    String script = mapper.readTree(transport.bodies.get(1)).get("args").get(1).asText();
+    String helper = script.split("<<'ASKPASS'\n", 2)[1].split("\nASKPASS", 2)[0];
+    for (String prompt :
+        List.of(
+            "Username for 'https://Username.example.test':",
+            "Password for 'https://UsernameBot@Username.example.test':",
+            "Unexpected Username prompt")) {
+      var builder = new ProcessBuilder("sh", "-c", helper, "askpass-test", prompt);
+      builder.environment().put("CREATEOS_GIT_USERNAME", "UsernameBot");
+      builder.environment().put("CREATEOS_GIT_PASSWORD", PASSWORD);
+      var process = builder.start();
+      String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+      int status = process.waitFor();
+      if (prompt.startsWith("Username for ")) {
+        assertEquals(0, status);
+        assertEquals("UsernameBot\n", output);
+      } else if (prompt.startsWith("Password for ")) {
+        assertEquals(0, status);
+        assertEquals(PASSWORD + "\n", output);
+      } else {
+        assertEquals(1, status);
+        assertEquals("", output);
+      }
+    }
+  }
+
+  @Test
+  void commandDirectoriesResolveSymlinksPhysically(
+      @org.junit.jupiter.api.io.TempDir java.nio.file.Path temporary) throws Exception {
+    var lexical = java.nio.file.Files.createDirectory(temporary.resolve("lexical"));
+    var physical = java.nio.file.Files.createDirectory(temporary.resolve("physical"));
+    var child = java.nio.file.Files.createDirectory(physical.resolve("child"));
+    var link = java.nio.file.Files.createSymbolicLink(lexical.resolve("link"), child);
+    var transport = new FakeClient("success");
+    var client =
+        CreateOsClient.builder().apiKey("offline").httpClient(transport).withoutRetry().build();
+    var sandbox = client.createSandbox(CreateSandboxRequest.builder("small").build());
+    var request = sh.createos.model.RunCommandRequest.of("pwd").withCwd(link + "/..");
+    sandbox.runCommand(request);
+    String buffered = transport.bodies.get(transport.bodies.size() - 1);
+    try (var stream = sandbox.streamCommand(request)) {
+      for (String raw : List.of(buffered, transport.bodies.get(transport.bodies.size() - 1))) {
+        var body = new com.fasterxml.jackson.databind.ObjectMapper().readTree(raw);
+        var argv = new ArrayList<String>();
+        argv.add(body.get("cmd").asText());
+        body.get("args").forEach(arg -> argv.add(arg.asText()));
+        var process = new ProcessBuilder(argv).start();
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertEquals(0, process.waitFor());
+        assertEquals(physical.toRealPath().toString(), output.trim());
+      }
+    }
+  }
+
   private static final class FakeClient extends HttpClient {
     private final HttpClient defaults = HttpClient.newHttpClient();
     private final String failure;

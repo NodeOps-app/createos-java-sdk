@@ -336,7 +336,7 @@ public final class Sandbox {
         new java.util.ArrayList<String>(
             List.of(
                 "-c",
-                "cd -- \"$1\" && shift && exec \"$@\"",
+                "cd -P -- \"$1\" && shift && exec \"$@\"",
                 "createos-cwd",
                 cwd,
                 request.command()));

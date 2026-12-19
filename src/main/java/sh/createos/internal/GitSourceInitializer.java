@@ -28,8 +28,8 @@ public final class GitSourceInitializer {
       cat > "$helper_dir/askpass" <<'ASKPASS'
       #!/bin/sh
       case "$1" in
-        *Username*) printf '%s\\n' "$CREATEOS_GIT_USERNAME" ;;
-        *Password*) printf '%s\\n' "$CREATEOS_GIT_PASSWORD" ;;
+        "Username for "*) printf '%s\\n' "$CREATEOS_GIT_USERNAME" ;;
+        "Password for "*) printf '%s\\n' "$CREATEOS_GIT_PASSWORD" ;;
         *) exit 1 ;;
       esac
       ASKPASS
@@ -70,7 +70,7 @@ public final class GitSourceInitializer {
       throw new IllegalArgumentException(
           "Git sources require an HTTPS URL without credentials, query, or fragment");
     }
-    String url = source.url();
+    String url = "https" + source.url().substring(uri.getScheme().length());
     if ("github.com".equalsIgnoreCase(uri.getHost())) {
       String[] path = uri.getRawPath().replaceFirst("^/", "").split("/", -1);
       String name = path.length == 2 ? path[1].replaceFirst("[.]git$", "") : "";
