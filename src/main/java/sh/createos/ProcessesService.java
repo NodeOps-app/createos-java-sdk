@@ -25,6 +25,15 @@ public final class ProcessesService {
 
   /** Starts a managed process or PTY. */
   public ManagedProcess create(CreateProcessRequest request) {
+    if (request.workingDirectory() == null && sandbox.workdir() != null) {
+      request =
+          new CreateProcessRequest(
+              request.command(),
+              request.arguments(),
+              sandbox.workdir(),
+              request.environmentVariables(),
+              request.pty());
+    }
     return sandbox
         .transport()
         .send(

@@ -180,6 +180,7 @@ public final class CreateOsClient {
     var sandbox = new Sandbox(transport, data);
     if (source != null) {
       GitSourceInitializer.initialize(sandbox, source);
+      return new Sandbox(transport, data, "/workspace/repo");
     }
     return sandbox;
   }

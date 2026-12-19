@@ -27,9 +27,14 @@ public final class PrivateGitRepository {
                 .build());
     System.out.println("created: " + sandbox.id());
     try {
-      var result =
-          sandbox.runCommand(
-              RunCommandRequest.of("git", "-C", "/workspace/repo", "status", "--short"));
+      var location = sandbox.runCommand(RunCommandRequest.of("pwd").withCwd("/tmp"));
+      if (location.result().exitCode() != 0
+          || (location.result().errorMessage() != null
+              && !location.result().errorMessage().isEmpty())
+          || !location.result().standardOutput().trim().equals("/tmp")) {
+        throw new IllegalStateException("Working directory override failed");
+      }
+      var result = sandbox.runCommand(RunCommandRequest.of("git", "status", "--short"));
       if (result.result().exitCode() != 0
           || (result.result().errorMessage() != null
               && !result.result().errorMessage().isEmpty())) {

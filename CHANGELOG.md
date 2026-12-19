@@ -7,6 +7,8 @@ Versioning and the Keep a Changelog structure.
 
 ### Added
 
+- Default source-created handles to `/workspace/repo` for buffered commands,
+  streams, and managed processes; add SDK-side per-command directory overrides.
 - Add create-time Git sources with credential-safe cloning and cleanup on initialization
   failure. Prepare the `0.2.0` minor release.
 - Optional sandbox expiry through `CreateSandboxRequest.Builder.timeoutMinutes()`,

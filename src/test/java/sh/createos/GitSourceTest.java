@@ -56,6 +56,7 @@ class GitSourceTest {
     var sandbox =
         client.createSandbox(CreateSandboxRequest.builder("small").source(source()).build());
     assertEquals("sb-source", sandbox.id());
+    assertEquals("/workspace/repo", sandbox.workdir());
     assertEquals(2, transport.bodies.size());
     assertFalse(transport.bodies.get(0).contains("source"));
     assertFalse(transport.bodies.get(0).contains(PASSWORD));
@@ -138,6 +139,74 @@ class GitSourceTest {
         IllegalArgumentException.class,
         () -> client.createSandbox(CreateSandboxRequest.builder("small").source(source()).build()));
     assertTrue(transport.methods.isEmpty());
+  }
+
+  @Test
+  void directoryDefaultsAndOverridesApplyToCommandsStreamsAndProcesses() throws Exception {
+    var transport = new FakeClient("success");
+    var client =
+        CreateOsClient.builder()
+            .apiKey("offline")
+            .baseUri(URI.create("https://api.example.test"))
+            .httpClient(transport)
+            .withoutRetry()
+            .build();
+    var sandbox =
+        client.createSandbox(CreateSandboxRequest.builder("small").source(source()).build());
+    var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+    var request =
+        new sh.createos.model.RunCommandRequest(
+            "printf", List.of("%s", "literal ; $(value)"), "input", Map.of("TEST", "value"), false);
+    sandbox.runCommand(request);
+    var body = mapper.readTree(transport.bodies.get(transport.bodies.size() - 1));
+    assertEquals("sh", body.get("cmd").asText());
+    assertEquals("/workspace/repo", body.get("args").get(3).asText());
+    assertEquals("literal ; $(value)", body.get("args").get(6).asText());
+    assertEquals("input", body.get("stdin").asText());
+    assertEquals("value", body.get("env").get("TEST").asText());
+    assertFalse(body.has("workingDirectory"));
+    assertFalse(body.has("cwd"));
+    assertEquals("printf", request.command());
+    sandbox.runCommand(request.withCwd("/tmp"));
+    assertEquals(
+        "/tmp",
+        mapper
+            .readTree(transport.bodies.get(transport.bodies.size() - 1))
+            .get("args")
+            .get(3)
+            .asText());
+    try (var stream = sandbox.streamCommand(request)) {
+      assertEquals(
+          "/workspace/repo",
+          mapper
+              .readTree(transport.bodies.get(transport.bodies.size() - 1))
+              .get("args")
+              .get(3)
+              .asText());
+    }
+    sandbox
+        .processes()
+        .create(new sh.createos.model.CreateProcessRequest("pwd", List.of(), null, Map.of(), null));
+    assertEquals(
+        "/workspace/repo",
+        mapper.readTree(transport.bodies.get(transport.bodies.size() - 1)).get("cwd").asText());
+    sandbox
+        .processes()
+        .create(
+            new sh.createos.model.CreateProcessRequest("pwd", List.of(), "/tmp", Map.of(), null));
+    assertEquals(
+        "/tmp",
+        mapper.readTree(transport.bodies.get(transport.bodies.size() - 1)).get("cwd").asText());
+    assertEquals(sandbox.workdir(), sandbox.withAccessToken("offline-delegated").workdir());
+    var plain = client.createSandbox(CreateSandboxRequest.builder("small").build());
+    assertNull(plain.workdir());
+    plain.runCommand(request);
+    assertEquals(
+        "printf",
+        mapper.readTree(transport.bodies.get(transport.bodies.size() - 1)).get("cmd").asText());
+    for (var cwd : List.of("", "relative", "/bad\0path")) {
+      assertThrows(IllegalArgumentException.class, () -> sandbox.runCommand(request.withCwd(cwd)));
+    }
   }
 
   private static final class FakeClient extends HttpClient {
