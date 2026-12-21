@@ -19,15 +19,25 @@ public final class ArchiveRepository {
                 .timeoutMinutes(10)
                 .source(new ArchiveSource("archive", System.getenv("ARCHIVE_URL"), 1))
                 .build());
+    System.out.println("created: " + sandbox.id());
     try {
+      var location = sandbox.runCommand(RunCommandRequest.of("pwd").withCwd("/tmp"));
+      if (location.result().exitCode() != 0
+          || (location.result().errorMessage() != null
+              && !location.result().errorMessage().isEmpty())
+          || !location.result().standardOutput().trim().equals("/tmp")) {
+        throw new IllegalStateException("Working directory override failed");
+      }
       var result = sandbox.runCommand(RunCommandRequest.of("pwd"));
-      if (result.result().exitCode() != 0
+      if ((result.result().errorMessage() != null && !result.result().errorMessage().isEmpty())
+          || result.result().exitCode() != 0
           || !result.result().standardOutput().trim().equals("/workspace/repo")) {
         throw new IllegalStateException("Archive inspection failed");
       }
       System.out.println("Archive initialized into /workspace/repo");
     } finally {
       sandbox.destroy();
+      System.out.println("destroyed: " + sandbox.id());
     }
   }
 }
