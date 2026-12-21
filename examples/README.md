@@ -24,6 +24,7 @@ Replace the final class with one of these:
 
 | Example | Java main class |
 | --- | --- |
+| [Private Git repository](src/main/java/sh/createos/examples/privategit/README.md) | `sh.createos.examples.privategit.PrivateGitRepository` |
 | `hello-world` | `sh.createos.examples.helloworld.HelloWorld` |
 | `command-streaming` | `sh.createos.examples.commandstreaming.CommandStreaming` |
 | `custom-template` | `sh.createos.examples.customtemplate.CustomTemplate` |

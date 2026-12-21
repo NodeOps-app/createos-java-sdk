@@ -1,5 +1,6 @@
 package sh.createos.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
@@ -25,7 +26,8 @@ public record CreateSandboxRequest(
     Map<String, String> labels,
     @JsonProperty("snapshot_id") String snapshotId,
     @JsonProperty("timeout_minutes") Integer timeoutMinutes,
-    @JsonProperty("sigterm_before_expiry") Boolean sigtermBeforeExpiry) {
+    @JsonProperty("sigterm_before_expiry") Boolean sigtermBeforeExpiry,
+    @JsonIgnore SandboxSource source) {
   /** Validates required values and defensively copies collection values. */
   public CreateSandboxRequest {
     if ((shape == null || shape.isBlank()) && (snapshotId == null || snapshotId.isBlank())) {
@@ -39,6 +41,48 @@ public record CreateSandboxRequest(
     nodeSelector = nodeSelector == null ? Map.of() : Map.copyOf(nodeSelector);
     disks = disks == null ? List.of() : List.copyOf(disks);
     labels = labels == null ? Map.of() : Map.copyOf(labels);
+  }
+
+  /** Preserves the constructor without SDK-side Git initialization. */
+  public CreateSandboxRequest(
+      String shape,
+      String rootFileSystem,
+      String name,
+      List<NetworkEntry> networks,
+      Long diskMib,
+      List<String> egressRules,
+      Map<String, String> environmentVariables,
+      List<String> sshPublicKeys,
+      String hostId,
+      Map<String, String> nodeSelector,
+      Boolean ingressEnabled,
+      List<DiskAttachment> disks,
+      String region,
+      Integer autoPauseAfterSeconds,
+      Map<String, String> labels,
+      String snapshotId,
+      Integer timeoutMinutes,
+      Boolean sigtermBeforeExpiry) {
+    this(
+        shape,
+        rootFileSystem,
+        name,
+        networks,
+        diskMib,
+        egressRules,
+        environmentVariables,
+        sshPublicKeys,
+        hostId,
+        nodeSelector,
+        ingressEnabled,
+        disks,
+        region,
+        autoPauseAfterSeconds,
+        labels,
+        snapshotId,
+        timeoutMinutes,
+        sigtermBeforeExpiry,
+        null);
   }
 
   /** Creates a request without labels, preserving the pre-labels constructor. */
@@ -146,6 +190,7 @@ public record CreateSandboxRequest(
     private String snapshotId;
     private Integer timeoutMinutes;
     private Boolean sigtermBeforeExpiry;
+    private SandboxSource source;
 
     private Builder(String shape) {
       this.shape = shape;
@@ -253,6 +298,12 @@ public record CreateSandboxRequest(
       return this;
     }
 
+    /** Sets SDK-side source initialization; this value is excluded from API JSON. */
+    public Builder source(SandboxSource source) {
+      this.source = source;
+      return this;
+    }
+
     /** Builds an immutable creation request. */
     public CreateSandboxRequest build() {
       return new CreateSandboxRequest(
@@ -273,7 +324,8 @@ public record CreateSandboxRequest(
           labels,
           snapshotId,
           timeoutMinutes,
-          sigtermBeforeExpiry);
+          sigtermBeforeExpiry,
+          source);
     }
   }
 }

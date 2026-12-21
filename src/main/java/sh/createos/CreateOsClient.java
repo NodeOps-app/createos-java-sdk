@@ -12,6 +12,7 @@ import java.util.Objects;
 import sh.createos.internal.HttpTransport;
 import sh.createos.internal.HttpTransport.RetryPolicy;
 import sh.createos.internal.RawResponse;
+import sh.createos.internal.SourceInitializer;
 import sh.createos.model.CreateSandboxRequest;
 import sh.createos.model.CreateSandboxResponse;
 import sh.createos.model.HealthResponse;
@@ -130,6 +131,12 @@ public final class CreateOsClient {
 
   /** Creates a running sandbox and returns its connected handle. */
   public Sandbox createSandbox(CreateSandboxRequest request) {
+    if (request.source() != null && request.snapshotId() != null) {
+      throw new IllegalArgumentException("Source cannot be combined with snapshot_id");
+    }
+    var source =
+        request.source() == null ? null : SourceInitializer.prepare(request.source(), baseUri);
+
     CreateSandboxResponse created =
         transport.send(
             "POST",
@@ -170,7 +177,12 @@ public final class CreateOsClient {
             created.snapshotId(),
             created.expiresAt(),
             created.sigtermBeforeExpiry());
-    return new Sandbox(transport, data);
+    var sandbox = new Sandbox(transport, data);
+    if (source != null) {
+      SourceInitializer.initialize(sandbox, source);
+      return new Sandbox(transport, data, "/workspace/repo");
+    }
+    return sandbox;
   }
 
   /** Returns a connected handle for a sandbox ID. */
@@ -272,7 +284,7 @@ public final class CreateOsClient {
     private URI baseUri;
     private HttpClient httpClient =
         HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
-    private String userAgent = "createos-java-sdk/0.1.3";
+    private String userAgent = "createos-java-sdk/0.2.0";
     private Duration timeout = Duration.ofSeconds(60);
     private RetryPolicy retryPolicy =
         new RetryPolicy(2, Duration.ofMillis(500), Duration.ofSeconds(30));
