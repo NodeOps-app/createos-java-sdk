@@ -281,6 +281,167 @@ class GitSourceTest {
     }
   }
 
+  @Test
+  void archiveSourcesStaySdkOnlyAndUrlsTravelOnlyThroughStdin() throws Exception {
+    var transport = new FakeClient("success");
+    var client =
+        CreateOsClient.builder().apiKey("offline").httpClient(transport).withoutRetry().build();
+    String url = "https://archive.example.test/source.zip?signature=offline-signed-value";
+    var archive = new sh.createos.model.ArchiveSource("archive", url, 1);
+    var sandbox =
+        client.createSandbox(CreateSandboxRequest.builder("small").source(archive).build());
+    assertEquals("/workspace/repo", sandbox.workdir());
+    assertFalse(archive.toString().contains(url));
+    assertFalse(transport.bodies.get(0).contains("source"));
+    var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+    var body = mapper.readTree(transport.bodies.get(1));
+    assertEquals("python3", body.get("cmd").asText());
+    assertEquals(url + "\n", body.get("stdin").asText());
+    assertFalse(body.get("args").toString().contains("offline-signed-value"));
+    assertEquals("1", body.get("args").get(2).asText());
+    var process = new ProcessBuilder("python3", "-c", ARCHIVE_FIXTURES).start();
+    process.getOutputStream().write(mapper.writeValueAsBytes(body.get("args").get(1).asText()));
+    process.getOutputStream().close();
+    String error = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
+    assertEquals(0, process.waitFor(), error);
+  }
+
+  @Test
+  void sourcePreflightAndFailureCleanupCoverArchivesAndRevisions() {
+    for (String url :
+        List.of(
+            "http://archive.example.test/x.zip",
+            "https://user:pass@archive.example.test/x.zip",
+            "https://archive.example.test/x#",
+            "https://archive.example.test/a b")) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              sh.createos.internal.SourceInitializer.prepare(
+                  new sh.createos.model.ArchiveSource(url),
+                  URI.create("https://api.example.test")));
+    }
+    for (int strip : List.of(-1, 33)) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              sh.createos.internal.SourceInitializer.prepare(
+                  new sh.createos.model.ArchiveSource(
+                      "archive", "https://archive.example.test/a.zip", strip),
+                  URI.create("https://api.example.test")));
+    }
+    for (String revision :
+        List.of("", "@", "-bad", "a..b", "a//b", ".hidden", "a.lock", "a@{b", "a b", "a\\b")) {
+      assertThrows(
+          IllegalArgumentException.class,
+          () ->
+              GitSourceInitializer.prepare(
+                  new GitSource("git", source().url(), null, null, 1, revision),
+                  URI.create("https://api.example.test")));
+    }
+    for (String revision :
+        List.of("main", "refs/tags/v1", "0123456789012345678901234567890123456789")) {
+      assertEquals(
+          revision,
+          GitSourceInitializer.prepare(
+                  new GitSource("git", source().url(), null, null, 1, revision),
+                  URI.create("https://api.example.test"))
+              .revision());
+    }
+    var transport = new FakeClient("exit");
+    var client =
+        CreateOsClient.builder().apiKey("offline").httpClient(transport).withoutRetry().build();
+    var error =
+        assertThrows(
+            IllegalStateException.class,
+            () ->
+                client.createSandbox(
+                    CreateSandboxRequest.builder("small")
+                        .source(
+                            new sh.createos.model.ArchiveSource(
+                                "https://archive.example.test/a.zip?secret=hidden"))
+                        .build()));
+    assertEquals(List.of("POST", "POST", "DELETE"), transport.methods);
+    assertFalse(error.toString().contains("hidden"));
+  }
+
+  private static final String ARCHIVE_FIXTURES =
+      """
+      import sys,json,tempfile,zipfile,tarfile,io,stat
+      from pathlib import Path
+      code=json.load(sys.stdin)
+      ns={};exec(code.rsplit('\\ntry:\\n    main()',1)[0],ns)
+      with tempfile.TemporaryDirectory() as tmp:
+       root=Path(tmp)
+       for kind in ['zip','tar','tgz']:
+        path=root/('good.'+kind); out=root/('out-'+kind);out.mkdir()
+        if kind=='zip':
+         with zipfile.ZipFile(path,'w') as f:f.writestr('wrapper/hello.txt','hello')
+        else:
+         with tarfile.open(path,'w:gz' if kind=='tgz' else 'w') as f:
+          item=tarfile.TarInfo('wrapper/hello.txt');item.size=5;f.addfile(item,io.BytesIO(b'hello'))
+        ns['extract_archive'](path,root,out,1);assert (out/'hello.txt').read_text()=='hello'
+       for name in ['../escape','/absolute','wrapper/../escape']:
+        path=root/'bad.zip'
+        with zipfile.ZipFile(path,'w') as f:f.writestr(name,'bad')
+        out=root/'bad-out';out.mkdir(exist_ok=True)
+        try:ns['extract_archive'](path,root,out,1)
+        except ValueError:pass
+        else:raise AssertionError('unsafe path accepted')
+       path=root/'link.tar'
+       with tarfile.open(path,'w') as f:
+        item=tarfile.TarInfo('link');item.type=tarfile.SYMTYPE;item.linkname='target';f.addfile(item)
+       try:ns['extract_archive'](path,root,root/'bad-out',0)
+       except ValueError:pass
+       else:raise AssertionError('link accepted')
+       ns['MAX_EXPANDED']=4
+       try:ns['extract_archive'](root/'good.zip',root,root/'bad-out',1)
+       except ValueError:pass
+       else:raise AssertionError('size accepted')
+      print('archive fixtures passed')
+      """;
+
+  @Test
+  void capturedGitScriptSelectsBranchesTagsAndHistoricalCommits() throws Exception {
+    var transport = new FakeClient("success");
+    var client =
+        CreateOsClient.builder().apiKey("offline").httpClient(transport).withoutRetry().build();
+    var source = new GitSource("git", "https://github.com/team/repo.git", null, null, 1, "v1");
+    client.createSandbox(CreateSandboxRequest.builder("small").source(source).build());
+    var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+    var args = mapper.readTree(transport.bodies.get(1)).get("args");
+    assertEquals("v1", args.get(5).asText());
+    var process = new ProcessBuilder("python3", "-c", REVISION_FIXTURES).start();
+    process.getOutputStream().write(mapper.writeValueAsBytes(args.get(1).asText()));
+    process.getOutputStream().close();
+    String error = new String(process.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
+    assertEquals(0, process.waitFor(), error);
+  }
+
+  private static final String REVISION_FIXTURES =
+      """
+      import json,sys,tempfile,subprocess,os
+      from pathlib import Path
+      script=json.load(sys.stdin)
+      with tempfile.TemporaryDirectory() as temp:
+       root=Path(temp);remote=root/'remote';remote.mkdir()
+       def git(*args):return subprocess.check_output(['git','-C',str(remote),*args],text=True).strip()
+       git('init','--quiet','-b','main')
+       (remote/'hello').write_text('first')
+       git('add','hello');git('-c','commit.gpgsign=false','-c','user.name=Fixture','-c','user.email=fixture@example.test','commit','--quiet','-m','first')
+       first=git('rev-parse','HEAD');git('tag','v1')
+       (remote/'hello').write_text('second');git('add','hello');git('-c','commit.gpgsign=false','-c','user.name=Fixture','-c','user.email=fixture@example.test','commit','--quiet','-m','second')
+       latest=git('rev-parse','HEAD')
+       for index,(revision,expected) in enumerate([('main',latest),('v1',first),(first,first)]):
+        work=root/str(index);work.mkdir()
+        result=subprocess.run(['sh','-c',script.replace('/workspace',str(work)),'test',remote.as_uri(),'1',revision],input='x-access-token\\noffline-value\\n',text=True,capture_output=True)
+        assert result.returncode==0,result.stderr
+        checkout=work/'repo'
+        assert subprocess.check_output(['git','-C',str(checkout),'rev-parse','HEAD'],text=True).strip()==expected
+        assert subprocess.run(['git','-C',str(checkout),'symbolic-ref','-q','HEAD'],capture_output=True).returncode!=0
+      print('revision fixtures passed')
+      """;
+
   private static final class FakeClient extends HttpClient {
     private final HttpClient defaults = HttpClient.newHttpClient();
     private final String failure;

@@ -449,7 +449,7 @@ try {
 }
 ```
 
-Requires the upcoming `0.2.0` SDK release; until it is published, use the source
+Requires the upcoming `0.3.0` SDK release; until it is published, use the source
 checkout. See the [runnable example](examples/src/main/java/sh/createos/examples/privategit/README.md) for setup, credential handling, and
 cleanup. Omit credentials for public HTTPS repositories.
 
@@ -519,3 +519,20 @@ processes to `/workspace/repo`. A per-command absolute working directory
 overrides this default for that call. The default belongs to the SDK handle,
 is preserved by delegated handles and forks, and is not restored when connecting
 to an existing sandbox by ID. File-transfer paths keep their existing behavior.
+
+## Archive sources and Git revisions (0.3.0)
+
+Git sources accept an optional revision selecting a branch, tag, or full commit.
+Explicit revisions check out detached HEAD using the selected shallow depth.
+Archive sources accept HTTPS ZIP, TAR, tar.gz/tgz URLs, including signed queries;
+URLs are sent only through stdin and redacted from diagnostic source output.
+StripComponents defaults to zero and accepts 0–32. Archives are limited to
+100 MiB downloaded, 512 MiB expanded, and 10,000 entries. Traversal paths, links,
+and special entries are rejected. Failed initialization triggers sandbox cleanup.
+Archive images require Python3 and CA certificates; Git sources require Git and
+CA certificates. Both initialize `/workspace/repo` before returning the handle.
+
+```java
+new ArchiveSource("archive", System.getenv("ARCHIVE_URL"), 1);
+new GitSource("git", "https://github.com/your-org/repo.git", null, null, 1, "v1.2.3");
+```

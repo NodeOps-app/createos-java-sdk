@@ -23,7 +23,8 @@ public final class PrivateGitRepository {
                         System.getenv("GIT_REPO_URL"),
                         "x-access-token",
                         System.getenv("GIT_ACCESS_TOKEN"),
-                        1))
+                        1,
+                        System.getenv("GIT_REVISION")))
                 .build());
     System.out.println("created: " + sandbox.id());
     try {

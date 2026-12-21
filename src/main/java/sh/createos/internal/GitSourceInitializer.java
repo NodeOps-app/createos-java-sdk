@@ -28,8 +28,8 @@ public final class GitSourceInitializer {
       cat > "$helper_dir/askpass" <<'ASKPASS'
       #!/bin/sh
       case "$1" in
-        "Username for "*) printf '%s\\n' "$CREATEOS_GIT_USERNAME" ;;
-        "Password for "*) printf '%s\\n' "$CREATEOS_GIT_PASSWORD" ;;
+        'Username for '*) printf '%s\\n' "$CREATEOS_GIT_USERNAME" ;;
+        'Password for '*) printf '%s\\n' "$CREATEOS_GIT_PASSWORD" ;;
         *) exit 1 ;;
       esac
       ASKPASS
@@ -39,7 +39,15 @@ public final class GitSourceInitializer {
       export GIT_ASKPASS="$helper_dir/askpass" GIT_TERMINAL_PROMPT=0 LC_ALL=C
       export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
       mkdir -p /workspace
-      git -c credential.helper= -c http.followRedirects=false clone --depth="$2" -- "$1" /workspace/repo
+      if [ -z "${3-}" ]; then
+        git -c credential.helper= -c http.followRedirects=false clone --depth="$2" -- "$1" /workspace/repo
+      else
+        mkdir /workspace/repo
+        git -C /workspace/repo init --quiet
+        git -C /workspace/repo remote add origin "$1"
+        git -C /workspace/repo -c credential.helper= -c http.followRedirects=false fetch --depth="$2" --no-tags origin "$3"
+        git -C /workspace/repo checkout --quiet --detach FETCH_HEAD
+      fi
       unset CREATEOS_GIT_USERNAME CREATEOS_GIT_PASSWORD
       """;
 
@@ -97,26 +105,58 @@ public final class GitSourceInitializer {
     if (depth < 1) {
       throw new IllegalArgumentException("Git depth must be a positive integer");
     }
-    return new GitSource("git", url, username, password, depth);
+    validateRevision(source.revision());
+    return new GitSource("git", url, username, password, depth, source.revision());
   }
 
-  /** Clones once and requests sandbox destruction on failure. */
+  /** Validates optional Git refs before allocating a sandbox. */
+  public static void validateRevision(String revision) {
+    if (revision == null) {
+      return;
+    }
+    if (revision.isEmpty()
+        || revision.equals("@")
+        || revision.startsWith("-")
+        || revision.startsWith("/")
+        || revision.endsWith("/")
+        || revision.endsWith(".")
+        || revision.contains("..")
+        || revision.contains("@{")
+        || revision.chars().anyMatch(c -> c <= 32 || c == 127 || "~^:?*[\\".indexOf(c) >= 0)) {
+      throw new IllegalArgumentException("Invalid Git revision");
+    }
+    for (String component : revision.split("/", -1)) {
+      if (component.isEmpty() || component.startsWith(".") || component.endsWith(".lock")) {
+        throw new IllegalArgumentException("Invalid Git revision");
+      }
+    }
+  }
+
+  /** Clones once and requests destruction on failure. */
   public static void initialize(Sandbox sandbox, GitSource source) {
+    initializeCommand(
+        sandbox,
+        new RunCommandRequest(
+            "sh",
+            List.of(
+                "-c",
+                CLONE_SCRIPT,
+                "createos-git-source",
+                source.url(),
+                String.valueOf(source.depth()),
+                source.revision() == null ? "" : source.revision()),
+            source.username() + "\n" + source.password() + "\n",
+            Map.of(),
+            false),
+        "Git");
+  }
+
+  /** Initializes a source with sanitized failures and independent cleanup. */
+  public static void initializeCommand(Sandbox sandbox, RunCommandRequest command, String kind) {
     try {
       var result =
           sandbox.runCommand(
-              new RunCommandRequest(
-                  "sh",
-                  List.of(
-                      "-c",
-                      CLONE_SCRIPT,
-                      "createos-git-source",
-                      source.url(),
-                      String.valueOf(source.depth())),
-                  source.username() + "\n" + source.password() + "\n",
-                  Map.of(),
-                  false),
-              new RequestOptions(Map.of(), Duration.ofSeconds(180), null, true));
+              command, new RequestOptions(Map.of(), Duration.ofSeconds(180), null, true));
       if (result.result().exitCode() == 0
           && (result.result().errorMessage() == null || result.result().errorMessage().isEmpty())) {
         return;
@@ -136,7 +176,8 @@ public final class GitSourceInitializer {
       }
     }
     throw new IllegalStateException(
-        "Git source initialization failed for sandbox "
+        kind
+            + " source initialization failed for sandbox "
             + sandbox.id()
             + "; "
             + cleanup

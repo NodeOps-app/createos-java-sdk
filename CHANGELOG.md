@@ -83,3 +83,15 @@ Versioning and the Keep a Changelog structure.
 - Authentication, path-isolation, pagination, and transport contract tests
 - Google Java formatting, Checkstyle, JaCoCo, Javadocs, and publication artifacts
 - Tag-triggered GitHub Packages and GitHub Release publishing
+
+## Archive sources and Git revisions (0.3.0)
+
+Git sources accept an optional revision selecting a branch, tag, or full commit.
+Explicit revisions check out detached HEAD using the selected shallow depth.
+Archive sources accept HTTPS ZIP, TAR, tar.gz/tgz URLs, including signed queries;
+URLs are sent only through stdin and redacted from diagnostic source output.
+StripComponents defaults to zero and accepts 0–32. Archives are limited to
+100 MiB downloaded, 512 MiB expanded, and 10,000 entries. Traversal paths, links,
+and special entries are rejected. Failed initialization triggers sandbox cleanup.
+Archive images require Python3 and CA certificates; Git sources require Git and
+CA certificates. Both initialize `/workspace/repo` before returning the handle.

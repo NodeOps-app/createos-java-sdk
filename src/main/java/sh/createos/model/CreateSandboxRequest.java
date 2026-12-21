@@ -27,7 +27,7 @@ public record CreateSandboxRequest(
     @JsonProperty("snapshot_id") String snapshotId,
     @JsonProperty("timeout_minutes") Integer timeoutMinutes,
     @JsonProperty("sigterm_before_expiry") Boolean sigtermBeforeExpiry,
-    @JsonIgnore GitSource source) {
+    @JsonIgnore SandboxSource source) {
   /** Validates required values and defensively copies collection values. */
   public CreateSandboxRequest {
     if ((shape == null || shape.isBlank()) && (snapshotId == null || snapshotId.isBlank())) {
@@ -190,7 +190,7 @@ public record CreateSandboxRequest(
     private String snapshotId;
     private Integer timeoutMinutes;
     private Boolean sigtermBeforeExpiry;
-    private GitSource source;
+    private SandboxSource source;
 
     private Builder(String shape) {
       this.shape = shape;
@@ -298,8 +298,8 @@ public record CreateSandboxRequest(
       return this;
     }
 
-    /** Sets SDK-side Git initialization; this value is excluded from API JSON. */
-    public Builder source(GitSource source) {
+    /** Sets SDK-side source initialization; this value is excluded from API JSON. */
+    public Builder source(SandboxSource source) {
       this.source = source;
       return this;
     }
