@@ -84,7 +84,7 @@ Versioning and the Keep a Changelog structure.
 - Google Java formatting, Checkstyle, JaCoCo, Javadocs, and publication artifacts
 - Tag-triggered GitHub Packages and GitHub Release publishing
 
-## Archive sources and Git revisions (0.3.0)
+## Archive sources and Git revisions (unreleased 0.2.0)
 
 Git sources accept an optional revision selecting a branch, tag, or full commit.
 Explicit revisions check out detached HEAD using the selected shallow depth.
